@@ -7,7 +7,7 @@ import shutil
 import time
 from letterbox_utils import DSSLettersDataset, get_img_file_path, LABEL_LOOKUP, \
 	SINGLE_LETTERS_ONLY, TRAINING_SET, VAL_SET, TEST_SET, get_frag_text, is_in_row, \
-	process_image, intersection_over_union, COMMUNITY_SET, ISAIAH_SET, WAR_SET
+	process_image, COMMUNITY_SET, ISAIAH_SET, WAR_SET
 from scipy import stats
 from ultralytics import YOLO
 
@@ -235,131 +235,127 @@ def sort_detections_dsc(detections, line_gap_factor=0.5):
 	return final_order
 
 
-def predict(model, fragment, preprocessor=None):
+def predict(model, fragments:list[str], preprocessor=None):
 	start_time = time.time()
-	img_file = get_img_file_path(fragment, 9)
-	image = process_image(cv2.imread(img_file), preprocessor)[0]
-	# if len(image.shape) == 2:
-		# image = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
-	results = model(image, conf=0.60, iou=0.2, max_det=2000)
+	images = []
+	for fragment in fragments:
+		image = process_image(
+				cv2.imread(get_img_file_path(fragment, 9)), preprocessor)[0]
+		# if len(image.shape) == 2:
+			# image = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
+		images.append(image)
+
+	results = model(images, conf=0.60, iou=0.2, max_det=2000)
 	print(f'Prediction took {time.time() - start_time:.1f} seconds')
 
 	letter_boxes = []
-	for box in results[0].boxes:
-		x1, y1, x2, y2 = map(int, box.xyxy[0].tolist())
-		letter_boxes.append({
-			"filename": fragment,
-			"type": "Letter",
-			"x1": x1,
-			"y1": y1,
-			"x2": x2,
-			"y2": y2,
-			"value": LABEL_LOOKUP[int(box.cls[0])],
-			"_score": float(box.conf[0])
-		})
+	for f in range(0, len(fragments)):
+		boxes = []
+		for box in results[f].boxes:
+			x1, y1, x2, y2 = map(int, box.xyxy[0].tolist())
+			boxes.append({
+				"filename": fragments[f],
+				"type": "Letter",
+				"x1": x1,
+				"y1": y1,
+				"x2": x2,
+				"y2": y2,
+				"value": LABEL_LOOKUP[int(box.cls[0])],
+				"_score": float(box.conf[0])
+			})
+		letter_boxes.append(boxes)
 
 	# from predict_letters import predict_letters
 	# predict_letters(letter_boxes)
 
-	return image, results, letter_boxes
+	return images, results, letter_boxes
 
 
-def evaluate(model, fragment:str, display=True, preprocessor=None, override=False):
-	image, results, letter_boxes = predict(model, fragment, preprocessor)
+def evaluate(model, fragments:list[str], display=True, preprocessor=None, override=False):
+	image, results, letter_boxes = predict(model, fragments, preprocessor)
 
-	dataset = DSSLettersDataset(
-			fragments=[fragment], overrides=[fragment] if override else [],
-			filter=lambda letter_box: letter_box['type'] == 'Row')
-	row_boxes = []
-	for _, _, row_box in dataset:
-		row_box['_letterBoxes'] = []
-		row_box['_text'] = ''
-		row_box['_predict_text'] = ''
-		row_boxes.append(row_box)
-
-	added_letters = 0
-	matching_predictions = 0
-	for letter_box in sorted(letter_boxes, key=lambda x: x['x2'], reverse=True):
-		if letter_box['value'] == letter_box.get('_predicted'):
-			matching_predictions += 1
-		for row_box in row_boxes:
-			if is_in_row(row_box, letter_box):
-				row_lbs = row_box['_letterBoxes']
-				if len(row_lbs) > 0 and (row_lbs[-1]['x1'] - letter_box['x2'] >= 5):
-					row_box['_text'] += ' '
-					row_box['_predict_text'] += ' '
-				row_box['_text'] += letter_box['value']
-				row_lbs.append(letter_box)
-				added_letters += 1
-				break
-	print(f'{added_letters} letters added')
-
-	target_text = get_frag_text(fragment)
-	no_space = ''.join(target_text.split())
-	no_space_len = len(no_space)
-	pred_text = ''
-	for row_box in row_boxes:
-		pred_text += row_box['_text'] + '\n'
-
-	ld = Levenshtein.distance(no_space, ''.join(pred_text.split()))
-	percent = round((no_space_len - ld) * 100 / no_space_len, 2)
-	print(
-			f'{fragment} Diff: {ld} {percent}%',
-			f'Prediction Diff: {len(letter_boxes) - matching_predictions} {matching_predictions * 100 / len(letter_boxes):.2f}%')
-
-	if display:
-		print('\nTarget Text:\n', target_text)
-		print('Pred Text:\n', pred_text)
-
-		# Extract detections
-		detections = []
-		if len(results) > 0 and results[0].boxes is not None:
-			for box in results[0].boxes:
-				detections.append({
-					"class_id": int(box.cls[0]),
-					"class_name": results[0].names[int(box.cls[0])],
-					"confidence": float(box.conf[0]),
-					"bbox": box.xyxy[0].tolist()  # [x1, y1, x2, y2]
-				})
-
-		# Sort top-to-bottom, then right-to-left
-		detections = sort_detections_dsc(detections, line_gap_factor=0.4)  # 0.3-0.6 recommended for scrolls
-		results[0].show()
-		# for det in detections:
-			# print(det)
-		print(f"✅ Detected {len(detections)} letters")
-
-	return percent
-
-
-def verify(model, fragments, preprocessor=None, non_labeled_only=False, refresh=False):
-	scrolls = []
 	percents = []
+	dataset = DSSLettersDataset(
+			fragments=fragments, overrides=fragments if override else [],
+			filter=lambda letter_box: letter_box['type'] == 'Row')
+	for f in range(0, len(fragments)):
+		fragment = fragments[f]
+		row_boxes = []
+		for _, _, row_box in dataset:
+			row_box['_letterBoxes'] = []
+			row_box['_text'] = ''
+			row_box['_predict_text'] = ''
+			row_boxes.append(row_box)
 
-	counts = {}
-	dataset = DSSLettersDataset(fragments=fragments)
-	for _, _, metadata in dataset:
-		count = counts.get(metadata['filename'])
-		if count == None:
-			counts[metadata['filename']] = 0
-		counts[metadata['filename']] += 1
+		added_letters = 0
+		matching_predictions = 0
+		for letter_box in sorted(letter_boxes[f], key=lambda x: x['x2'], reverse=True):
+			if letter_box['value'] == letter_box.get('_predicted'):
+				matching_predictions += 1
+			for row_box in row_boxes:
+				if is_in_row(row_box, letter_box):
+					row_lbs = row_box['_letterBoxes']
+					if len(row_lbs) > 0 and (row_lbs[-1]['x1'] - letter_box['x2'] >= 5):
+						row_box['_text'] += ' '
+						row_box['_predict_text'] += ' '
+					row_box['_text'] += letter_box['value']
+					row_lbs.append(letter_box)
+					added_letters += 1
+					break
+		print(f'{added_letters} letters added')
 
-	for scroll in fragments:
-		if not non_labeled_only or counts[scroll] < 500:
-			if non_labeled_only and refresh:
-				dataset = DSSLettersDataset(fragments=[scroll], overrides=[scroll])
-				if len(dataset) > 500:
-					continue
-			percent = evaluate(model, scroll, False, preprocessor=preprocessor)
-			percents.append(percent)
+		target_text = get_frag_text(fragment)
+		no_space = ''.join(target_text.split())
+		no_space_len = len(no_space)
+		pred_text = ''
+		for row_box in row_boxes:
+			pred_text += row_box['_text'] + '\n'
+
+		ld = Levenshtein.distance(no_space, ''.join(pred_text.split()))
+		percent = round((no_space_len - ld) * 100 / no_space_len, 2)
+		percents.append(percent)
+		print(
+				f'{fragment} Diff: {ld} {percent}%',
+				f'Prediction Diff: {len(letter_boxes[f]) - matching_predictions} {matching_predictions * 100 / len(letter_boxes[f]):.2f}%')
+
+		if display:
+			print('\nTarget Text:\n', target_text)
+			print('Pred Text:\n', pred_text)
+
+			# Extract detections
+			detections = []
+			if len(results) > 0 and results[f].boxes is not None:
+				for box in results[f].boxes:
+					detections.append({
+						"class_id": int(box.cls[0]),
+						"class_name": results[0].names[int(box.cls[0])],
+						"confidence": float(box.conf[0]),
+						"bbox": box.xyxy[0].tolist()  # [x1, y1, x2, y2]
+					})
+
+			# Sort top-to-bottom, then right-to-left
+			detections = sort_detections_dsc(detections, line_gap_factor=0.4)  # 0.3-0.6 recommended for scrolls
+			results[0].show()
+			# for det in detections:
+				# print(det)
+			print(f"✅ Detected {len(detections)} letters")
+
+	return percents
+
+
+def verify(model, fragments:list[str], preprocessor=None):
+	scrolls = []
+	percents = evaluate(model, fragments, False, preprocessor=preprocessor)
+
+	for fragment, percent in zip(fragments, percents):
+		percents.append(percent)
 		scrolls.append({
-			"scroll": scroll,
-			"percent": percent,
-			"labeled": counts[scroll] > 500
+			"scroll": fragment,
+			"percent": percent
 		})
 
 	for scroll in sorted(scrolls, key=lambda s: s["percent"]):
-		print(f'{scroll["scroll"]} {scroll["percent"]}%, labeled: {scroll["labeled"]}')
+		print(f'{scroll["scroll"]} {scroll["percent"]}%')
 
 	print_stats("Percents", percents)
 
@@ -398,11 +394,11 @@ if __name__ == '__main__':
 
 	if args.command == 'evaluate':
 		model = YOLO(args.model)
-		evaluate(model, args.fragment, args.display, args.override)
+		evaluate(model, [args.fragment], args.display, args.override)
 
 	if args.command == 'verify':
 		model = YOLO(args.model)
 		set = {'train': TRAINING_SET, 'val': VAL_SET, 'test': TEST_SET,
 					 'community': COMMUNITY_SET, 'isa': ISAIAH_SET, 'war': WAR_SET}[args.set]
-		verify(model, set, None, args.non_labeled_only)
+		verify(model, set, None)
 	# yolo export model=runs/train/deadsea_hebrew_v1/weights/best.pt format=onnx int8
