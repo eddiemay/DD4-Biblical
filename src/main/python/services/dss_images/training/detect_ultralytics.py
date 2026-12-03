@@ -387,7 +387,7 @@ if __name__ == '__main__':
 	parser.add_argument('--preprocess', action='store_true')
 
 	args = parser.parse_args()
-	pp = None if args.preprocess else preprocessor
+	pp = preprocessor if args.preprocess else None
 
 	if args.command == 'train' or args.command == 'resume':
 		train(args.epochs, args.train_size, args.batch_size, args.patience, pp)
