@@ -136,12 +136,12 @@ def setup_data_yolo(preprocessor):
 	print(f"✅ YOLO dataset ready at: {BASE_DIR}/")
 
 
-def train(epochs:int=250, train_size:int=1024, batch_size:int=9, patience:int=50):
+def train(epochs:int=250, train_size:int=1024, batch_size:int=9, patience:int=50, preprocessor=None):
 	# Load pre-trained YOLOv8 model (m for balance of speed/accuracy)
 	model = YOLO('yolov8m.pt')
 
 	print("🚀 Starting training for Dead Sea Scrolls Hebrew letter detection...")
-	setup_data_yolo(None)
+	setup_data_yolo(preprocessor)
 	# os.makedirs('runs/train/deadsea_hebrew_v1/weights', exist_ok=True)
 
 	# Start training with domain-optimized hyperparameters
@@ -390,15 +390,15 @@ if __name__ == '__main__':
 	pp = None if args.preprocess else preprocessor
 
 	if args.command == 'train' or args.command == 'resume':
-		train(args.epochs, args.train_size, args.batch_size, args.patience)
+		train(args.epochs, args.train_size, args.batch_size, args.patience, pp)
 
 	if args.command == 'evaluate':
 		model = YOLO(args.model)
-		evaluate(model, [args.fragment], args.display, args.override)
+		evaluate(model, [args.fragment], args.display, pp, args.override)
 
 	if args.command == 'verify':
 		model = YOLO(args.model)
 		set = {'train': TRAINING_SET, 'val': VAL_SET, 'test': TEST_SET,
 					 'community': COMMUNITY_SET, 'isa': ISAIAH_SET, 'war': WAR_SET}[args.set]
-		verify(model, set, None)
+		verify(model, set, pp)
 	# yolo export model=runs/train/deadsea_hebrew_v1/weights/best.pt format=onnx int8
