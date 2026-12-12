@@ -151,7 +151,7 @@ def train(epochs:int=250, train_size:int=1024, batch_size:int=9, patience:int=50
 			imgsz=train_size,           # High resolution to capture small/partial scroll fragments
 			batch=batch_size,           # Batch size (adjust based on GPU VRAM; use 4 if OOM)
 			device='mps',               # GPU device ID (use 'cpu' for testing, or '0,1' for multi-GPU)
-			workers=batch_size*2,       # Data loading workers (match CPU cores for faster loading)
+			workers=8,                  # Data loading workers (match CPU cores for faster loading)
 			project='runs/train',       # Output directory for checkpoints and logs
 			name='deadsea_hebrew_v1',   # Run name for tracking experiments
 			exist_ok=True,              # Overwrite existing runs with the same name
@@ -169,6 +169,7 @@ def train(epochs:int=250, train_size:int=1024, batch_size:int=9, patience:int=50
 			cache=True,                 # Cache images in RAM for faster training (use 'ram' if <10GB dataset)
 			amp=True,                   # Automatic Mixed Precision (speeds up training, reduces VRAM usage)
 			close_mosaic=15,            # Disable mosaic augmentation in last N epochs (critical for small/partial letters)
+			max_det=2000,
 			mosaic=1.0,                 # Mosaic augmentation probability (combines 4 images, good for context)
 			mixup=0.05,                 # Mixup augmentation probability (blends 2 images, handles degradation)
 			degrees=10,                 # Random rotation range (handles scroll fragment orientation)
