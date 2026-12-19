@@ -13,6 +13,7 @@ from ultralytics import YOLO
 
 BEST_MODEL =\
 	'/opt/homebrew/runs/detect/runs/train/deadsea_hebrew_v1/weights/best.pt'
+PAD_VALUE = 114  # Ultralytics' default gray
 preprocessor = {"gray": True, "blur": "gaussian", "blur_size": 3}
 
 
@@ -26,17 +27,17 @@ def print_stats(title, values):
 				f'90% ({mean - std * 1.645:.2f} - {mean + std * 1.645:.2f})')
 
 
-def resize(filename, img, start_x, end_x, target_x, max_x, start_y, end_y, target_y, max_y):
-	y_buffer = max(target_y - (end_y - start_y), 0)
-	x_buffer = max(target_x - (end_x - start_x), 0)
-	y_start, y_end = int(max(start_y - y_buffer / 2, 0)), int(min(end_y + y_buffer / 2, max_y))
-	x_start, x_end = int(max(start_x - x_buffer / 2, 0)), int(min(end_x + x_buffer / 2, max_x))
-	letter_h, letter_w = y_end - y_start, x_end - x_start
-	print(f'{filename} Image h,w: ({max_y}, {max_x}), Letter h,w: ({end_y - start_y}, {end_x - start_x}), Result: ({letter_h}, {letter_w})')
-	return img[y_start:y_end,x_start:x_end], x_start, y_start
+def pad_to_size(img, target_size, value=PAD_VALUE):
+	h, w = img.shape[:2]
+	if h >= target_size or w >= target_size:
+		return img
+
+	canvas = np.full((target_size, target_size, 3), value, dtype=np.uint8)
+	canvas[:h, :w] = img          # top-left; or center it with offsets
+	return canvas
 
 
-def setup_data_yolo(preprocessor):
+def setup_data_yolo(preprocessor, target_size):
 	"""
 	Converts Detectron2/COCO-style scroll dataset to YOLO format.
 	Preserves your crop/resize logic but outputs YOLO-compatible images + annotations.
@@ -89,7 +90,8 @@ def setup_data_yolo(preprocessor):
 		lbl_path = os.path.join(LAB_DIR, split)
 
 		file_path = get_img_file_path(filename, 9)
-		img = process_image(cv2.imread(file_path), preprocessor)[0]
+		img = pad_to_size(
+				process_image(cv2.imread(file_path), preprocessor)[0], target_size)
 		h, w = img.shape[:2]
 		heights.append(h)
 		widths.append(w)
@@ -141,12 +143,12 @@ def train(epochs:int=250, train_size:int=1024, batch_size:int=9, patience:int=50
 	model = YOLO('yolov8m.pt')
 
 	print("🚀 Starting training for Dead Sea Scrolls Hebrew letter detection...")
-	setup_data_yolo(preprocessor)
+	setup_data_yolo(preprocessor, train_size)
 	# os.makedirs('runs/train/deadsea_hebrew_v1/weights', exist_ok=True)
 
 	# Start training with domain-optimized hyperparameters
 	results = model.train(
-			data='dataset_ultralytics/data.yaml',           # Path to your dataset configuration file
+			data='dataset_ultralytics/data.yaml', # Path to your dataset configuration file
 			epochs=epochs,              # Increased epochs for fine-grained letter classification
 			imgsz=train_size,           # High resolution to capture small/partial scroll fragments
 			batch=batch_size,           # Batch size (adjust based on GPU VRAM; use 4 if OOM)
@@ -240,8 +242,9 @@ def predict(model, fragments:list[str], preprocessor=None):
 	start_time = time.time()
 	images = []
 	for fragment in fragments:
-		image = process_image(
-				cv2.imread(get_img_file_path(fragment, 9)), preprocessor)[0]
+		image = pad_to_size(
+				process_image(cv2.imread(get_img_file_path(fragment, 9)), preprocessor)[0],
+				model.overrides['imgsz'])
 		# if len(image.shape) == 2:
 			# image = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
 		images.append(image)

@@ -1,7 +1,8 @@
 import cv2
 import json
-import os
+import math
 import numpy as np
+import os
 import torchvision.transforms as transforms
 from PIL import Image as PilImage
 from typing import TypedDict
@@ -294,6 +295,43 @@ def get_frag_text(fragment: str) -> str:
 			l += 1
 			txt += lines[l].strip() + '\n'
 	return unfinalize(txt)
+
+
+def get_box_text(row_box, bottom, ratio):
+	boxes = []
+	if len(row_box['_letterBoxes']) == 0:
+		print(f'No letter boxes for {row_box}')
+		return boxes
+
+	prev_x2 = None
+	for letter_box in reversed(row_box['_letterBoxes']):
+		x1 = math.floor(letter_box['x1'] * ratio)
+		x2 = math.ceil(letter_box['x2'] * ratio)
+		y1 = bottom - math.ceil(letter_box['y2'] * ratio)
+		y2 = bottom - math.floor(letter_box['y1'] * ratio)
+		if prev_x2 and letter_box['x1'] - prev_x2 >= 5:
+			boxes.append({'value': ' ', 'x1': math.ceil(prev_x2 * ratio),
+										'y1': y1, 'x2': x1, 'y2': y2})
+		value = letter_box['value']
+		boxes.append({'id': letter_box['id'], 'value': value,
+									'x1': x1, 'y1': y1, 'x2': x2, 'y2': y2})
+		prev_x2 = letter_box['x2']
+
+	boxes.append({'value': '\t', 'x1': x2, 'y1': y1,
+								'x2': math.ceil(x2 + 2 * ratio), 'y2': y2})
+	return boxes
+
+
+def get_text(row_box):
+	# Get the text of the row
+	txt = ''
+	prev_x1 = None
+	for letter_box in row_box['_letterBoxes']:
+		if prev_x1 and prev_x1 - letter_box['x2'] >= 5:
+			txt += ' '
+		prev_x1 = letter_box['x1']
+		txt += letter_box['value']
+	return txt
 
 
 def process_image(img, params):

@@ -13,9 +13,6 @@ requests
 scipy
 setuptools==80.9.0
 ultralytics
-# Tesseract only needed for legacy stuff
-# pytesseract
-
 # May want to comment out items below and install manually
 # torch
 # torchvision

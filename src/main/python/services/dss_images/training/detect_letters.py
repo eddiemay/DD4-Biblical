@@ -2,6 +2,7 @@ import argparse
 import cv2
 import json
 import Levenshtein
+import math
 import matplotlib.pyplot as plt
 import numpy as np
 import os
@@ -19,9 +20,9 @@ from letterbox_utils import LETTERBOX_BY_FRAGMENT_URL, \
 	LETTERBOX_BATCH_CREATE_URL, LETTERBOX_BATCH_DELETE_URL, send_json_req
 from letterbox_utils import DSSLettersDataset, get_img_file_path, LABEL_LOOKUP, \
 	SINGLE_LETTERS_ONLY, TRAINING_SET, VAL_SET, TEST_SET, get_frag_text, is_in_row, \
-	process_image, intersection_over_union, COMMUNITY_SET, ISAIAH_SET, WAR_SET
+	process_image, intersection_over_union, COMMUNITY_SET, ISAIAH_SET, WAR_SET, \
+	get_row, get_text, get_box_text
 from scipy import stats
-from train_by_labels import process
 from urllib import request
 
 ANNO_IDS = {}
@@ -44,6 +45,108 @@ cfg.merge_from_file(model_zoo.get_config_file(config))
 cfg.MODEL.WEIGHTS = model_zoo.get_checkpoint_url(config)
 cfg.merge_from_file("detect_letters/config.yaml")
 # cfg.MODEL.ROI_HEADS.POSITIVE_FRACTION = 0.5
+
+img_map = {}
+
+
+def process(sample):
+	fragment = sample['fragment']
+	res = sample.get('res') or 9  # random.randrange(8, 11)
+	sample['res'] = res
+
+	if res == 10:
+		ratio = 2
+	elif res == 8:
+		ratio = .5
+	else:
+		ratio = 1
+
+	srow, erow = sample['srow'], sample['erow']
+	start_row_box = get_row(fragment, srow)
+	end_row_box = get_row(fragment, erow)
+	if start_row_box is None or end_row_box is None:
+		return None
+
+	img_filename = get_img_file_path(fragment, res)
+	img = img_map.get(img_filename)
+	if img is None:
+		img = cv2.imread(img_filename)
+		img, _ = process_image(img, sample.get('preprocessor'))
+		img_map[img_filename] = img
+
+	top = math.floor(start_row_box['y1'] * ratio)
+	bottom = math.ceil(end_row_box['y2'] * ratio)
+
+	row_img = img[top:bottom]
+	sample['img'] = row_img
+
+	sample['text'] = ''
+	sample['boxes'] = []
+	outlined = row_img.copy()
+	for row in range(srow, erow + 1):
+		row_box = get_row(fragment, row)
+		sample['text'] += get_text(row_box) + '\n'
+		sample['boxes'].extend(get_box_text(row_box, bottom, ratio))
+
+		for letter_box in row_box['_letterBoxes']:
+			x1 = math.floor(letter_box['x1'] * ratio)
+			x2 = math.ceil(letter_box['x2'] * ratio)
+			y1 = math.floor(letter_box['y1'] * ratio) - top
+			y2 = math.ceil(letter_box['y2'] * ratio) - top
+			cv2.rectangle(outlined, (x1, y1), (x2, y2), (0, 255, 0), 2)
+
+	# Square the letter boxes
+
+	visual_threshold = 1.333
+	# Square in red the letters from the rows above and below that to be cleared
+	# Create a black mask with the same size as the image
+	mask = np.zeros(row_img.shape[:2], dtype=np.uint8)
+	above = get_row(fragment, srow - 1)
+	if above:
+		for letter_box in above['_letterBoxes']:
+			y2 = math.ceil(letter_box['y2'] * ratio)
+			if y2 > top:
+				x1 = math.floor(letter_box['x1'] * ratio)
+				x2 = math.ceil(letter_box['x2'] * ratio)
+				y1 = math.floor(letter_box['y1'] * ratio)
+				h = y2 - y1
+				y1, y2 = max(y1 - top, 0), y2 - top
+				vh = y2 - y1  # Calculate the visual height
+				cv2.rectangle(outlined, (x1, y1), (x2, y2), (0, 0, 255), 2)
+				if vh / h > visual_threshold:
+					sample['boxes'].append({
+						'id': letter_box['id'], 'value': letter_box['value'],
+						'x1': x1, 'y1': y1, 'x2': x2, 'y2': y2})
+				else:
+					cv2.rectangle(mask, (x1, y1), (x2, y2), 255, -1)
+
+	below = get_row(fragment, erow + 1)
+	if below:
+		for letter_box in below['_letterBoxes']:
+			y1 = math.floor(letter_box['y1'] * ratio)
+			if y1 < bottom:
+				x1 = math.floor(letter_box['x1'] * ratio)
+				x2 = math.ceil(letter_box['x2'] * ratio)
+				y2 = math.ceil(letter_box['y2'] * ratio)
+				h = y2 - y1
+				y1, y2 = y1 - top, min(y2 - top, bottom - top)
+				vh = y2 - y1
+				cv2.rectangle(outlined, (x1, y1), (x2, y2), (0, 0, 255), 2)
+				if vh / h > visual_threshold:
+					sample['boxes'].append({
+						'id': letter_box['id'], 'value': letter_box['value'],
+						'x1': x1, 'y1': y1, 'x2': x2, 'y2': y2})
+				else:
+					cv2.rectangle(mask, (x1, y1), (x2, y2), 255, -1)
+
+	# Create a 4-channel image with alpha channel
+	cleared = cv2.inpaint(row_img, mask, 3, cv2.INPAINT_TELEA)
+	# Set the alpha channel to 0 where the mask is white
+	# cleared[mask == 255, 3] = 0
+	sample['outlined'] = outlined
+	sample['image'] = cleared
+
+	return sample
 
 
 def append_data(conf, sample):
