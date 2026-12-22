@@ -323,7 +323,6 @@ def evaluate(model, fragments:list[str], display=True, preprocessor=None, overri
 					f'{fragment} Diff: {ld} {percent}%',
 					f'Prediction Diff: {len(letter_boxes[f]) - matching_predictions} {matching_predictions * 100 / len(letter_boxes[f]):.2f}%')
 
-
 			print('\nTarget Text:\n', target_text)
 			print('Pred Text:\n', pred_text)
 
@@ -359,8 +358,8 @@ def verify(model, fragments:list[str], preprocessor=None):
 			"percent": percent
 		})
 
-	for scroll in sorted(scrolls, key=lambda s: s["percent"]):
-		print(f'{scroll["scroll"]} {scroll["percent"]}%')
+	''' for scroll in sorted(scrolls, key=lambda s: s["percent"]):
+		print(f'{scroll["scroll"]} {scroll["percent"]}%') '''
 
 	print_stats("Percents", percents)
 
