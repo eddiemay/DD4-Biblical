@@ -306,7 +306,6 @@ def evaluate(model, fragments:list[str], display=True, preprocessor=None, overri
 					row_lbs.append(letter_box)
 					added_letters += 1
 					break
-		print(f'{added_letters} letters added')
 
 		target_text = get_frag_text(fragment)
 		no_space = ''.join(target_text.split())
@@ -318,11 +317,13 @@ def evaluate(model, fragments:list[str], display=True, preprocessor=None, overri
 		ld = Levenshtein.distance(no_space, ''.join(pred_text.split()))
 		percent = round((no_space_len - ld) * 100 / no_space_len, 2)
 		percents.append(percent)
-		print(
-				f'{fragment} Diff: {ld} {percent}%',
-				f'Prediction Diff: {len(letter_boxes[f]) - matching_predictions} {matching_predictions * 100 / len(letter_boxes[f]):.2f}%')
-
 		if display:
+			print(f'{added_letters} letters added')
+			print(
+					f'{fragment} Diff: {ld} {percent}%',
+					f'Prediction Diff: {len(letter_boxes[f]) - matching_predictions} {matching_predictions * 100 / len(letter_boxes[f]):.2f}%')
+
+
 			print('\nTarget Text:\n', target_text)
 			print('Pred Text:\n', pred_text)
 
@@ -406,3 +407,12 @@ if __name__ == '__main__':
 					 'community': COMMUNITY_SET, 'isa': ISAIAH_SET, 'war': WAR_SET}[args.set]
 		verify(model, set, pp)
 	# yolo export model=runs/train/deadsea_hebrew_v1/weights/best.pt format=onnx int8
+
+	'''
+		import torch
+		ckpt = torch.load("best.pt", map_location="cpu", weights_only=False)
+		
+		print(ckpt["train_args"])          # full dict of training hyperparameter
+		print(ckpt["train_args"]["imgsz"]) # e.g. 640 or (640, 640) or [640, 1280]
+		print(ckpt["train_args"]["epochs"], ckpt["train_args"]["batch_size"])
+	'''
