@@ -165,7 +165,7 @@ def train(epochs:int=250, train_size:int=1024, batch_size:int=9, patience:int=50
 			rect=False,                 # Rectangular training (saves VRAM, can speed up training)
 			fraction=1.0,               # Fraction of dataset to use (1.0 = full dataset)
 			save=True,                  # Save training checkpoints and final weights
-			save_period=-1,             # Save checkpoint every N epochs (-1 = disable periodic saves)
+			save_period=512,            # Save checkpoint every N epochs (-1 = disable periodic saves)
 			val=True,                   # Run validation after each epoch
 			plots=True,                 # Generate confusion matrix, training curves, and result plots
 			cache=True,                 # Cache images in RAM for faster training (use 'ram' if <10GB dataset)
@@ -193,10 +193,6 @@ def train(epochs:int=250, train_size:int=1024, batch_size:int=9, patience:int=50
 			cos_lr=False,               # Cosine learning rate scheduler (False = linear decay)
 			patience=patience,          # Early stopping patience (epochs without improvement before stopping)
 	)
-
-	# Note: 'fl_gamma' was removed from the public Ultralytics API in v8.0+.
-	# Focal loss is now handled internally by the loss function. Use 'label_smooth'
-	# and 'close_mosaic' for similar stability, or pass 'class_weights' in data.yaml for imbalance.
 
 	print(f"✅ Training complete. Best weights saved to: {results.save_dir}/weights/best.pt")
 	return results
